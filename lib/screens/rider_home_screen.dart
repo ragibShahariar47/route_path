@@ -1110,6 +1110,10 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.routepath.app',
                     ),
+                    const SimpleAttributionWidget(
+                      source: Text('OpenStreetMap contributors, OSRM'),
+                      alignment: Alignment.centerRight,
+                    ),
                     if (_isTransport)
                       PolylineLayer(
                         polylines: [

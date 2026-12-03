@@ -1,5 +1,7 @@
 import 'package:latlong2/latlong.dart';
 
+import '../data/road_paths.dart';
+
 /// A bus stop. In production this is a Firestore document under the
 /// `stops` collection.
 class Stop {
@@ -69,7 +71,12 @@ class BusRoute {
     required this.stops,
   });
 
+  /// The road path for this stop sequence if one has been generated,
+  /// otherwise straight lines from stop to stop.
   List<LatLng> get polyline =>
+      roadPaths[stops
+          .map((stop) => stop.name.trim().toLowerCase())
+          .join('|')] ??
       stops.map((stop) => stop.location).toList(growable: false);
 }
 
