@@ -86,6 +86,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   StreamSubscription<List<SharedRider>>? _sharedRidersSubscription;
   LatLng? _operatorLocation;
   bool _operatorSharing = false;
+  bool _operatorConnecting = false;
+  Timer? _operatorHeartbeat;
   bool _riderSharing = false;
   bool _didFitCompanyRoutes = false;
   int _busRouteLoadGeneration = 0;
@@ -426,6 +428,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                 companyName.isNotEmpty &&
                 bus.companyName?.trim().toLowerCase() == companyName);
         if (!belongsToCompany) continue;
+        final busId = widget.authService?.transportBusId ?? '';
+        if (busId.isNotEmpty && bus.id != busId) continue;
       }
 
       final names = bus.routeStopNames.length >= 2
@@ -489,12 +493,12 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
   void _refreshCompanyRoutes() {
-    final routes = <BusRoute>[];
-    final seenStopSequences = <String>{};
-    for (final route in [..._registeredCompanyRoutes, ..._busCompanyRoutes]) {
-      final key = _routeStopsKey(route.stops.map((stop) => stop.name));
-      if (seenStopSequences.add(key)) routes.add(route);
-    }
+    // Show only the route of the bus this operator selected.
+    final routeId = widget.authService?.transportRouteId ?? '';
+    final registered = _registeredCompanyRoutes
+        .where((route) => route.id == routeId)
+        .toList();
+    final routes = registered.isNotEmpty ? registered : _busCompanyRoutes;
     setState(() {
       _companyRoutes = routes;
       _routeStops = _matchingRoute?.route.stops ?? const [];
@@ -629,6 +633,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
 
   Future<void> _shareAsOperator() async {
     if (_operatorSharing) {
+      _operatorHeartbeat?.cancel();
       await _sharingLocationSubscription?.cancel();
       _sharingLocationSubscription = null;
       try {
@@ -648,6 +653,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       return;
     }
 
+    if (_operatorConnecting) return;
     if (!await _requestLocationPermission() || !mounted) return;
     final companyId = _companyId;
     final companyName =
@@ -693,8 +699,27 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         return;
       }
     }
-    if (!await _publishOperatorPosition(currentPosition) || !mounted) return;
-    if (mounted) setState(() => _operatorSharing = true);
+    _operatorConnecting = true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Connecting to the server...')),
+    );
+    final published = await _publishOperatorPosition(currentPosition);
+    _operatorConnecting = false;
+    if (!mounted) return;
+    if (!published) {
+      // Drop the write that may still be queued, so it is not sent later.
+      unawaited(
+        widget.trackingService.stopOperatorSharing(user.uid).catchError((_) {}),
+      );
+      return;
+    }
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() => _operatorSharing = true);
+    // Republish while the bus is standing still (no GPS updates then).
+    _operatorHeartbeat = Timer.periodic(const Duration(seconds: 15), (_) {
+      final location = _operatorLocation;
+      if (location != null) unawaited(_publishOperatorPosition(location));
+    });
     _sharingLocationSubscription =
         Geolocator.getPositionStream(
           locationSettings: const LocationSettings(
@@ -957,6 +982,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
 
   @override
   void dispose() {
+    _operatorHeartbeat?.cancel();
     _operatorLocationSubscription?.cancel();
     _riderLocationSubscription?.cancel();
     _sharingLocationSubscription?.cancel();

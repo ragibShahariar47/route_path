@@ -10,6 +10,8 @@ import '../models/models.dart';
 import '../utils/geo_utils.dart';
 
 class LiveTrackingService {
+  static const _serverTimeout = Duration(seconds: 10);
+
   final FirebaseDatabase _database;
   final FirebaseFirestore _firestore;
 
@@ -67,7 +69,9 @@ class LiveTrackingService {
     }
 
     final reference = _database.ref('liveLocations/$driverUid');
-    await reference.onDisconnect().remove();
+    // Realtime Database writes only complete once the server replies, so
+    // without a timeout a missing connection waits forever with no error.
+    await reference.onDisconnect().remove().timeout(_serverTimeout);
     await reference.set({
       'latitude': position.latitude,
       'longitude': position.longitude,
@@ -82,13 +86,13 @@ class LiveTrackingService {
       'nextStopName': nextStopName,
       'stopsRemaining': stopsRemaining,
       'updatedAt': ServerValue.timestamp,
-    });
+    }).timeout(_serverTimeout);
   }
 
   Future<void> stopOperatorSharing(String driverUid) async {
     final reference = _database.ref('liveLocations/$driverUid');
-    await reference.onDisconnect().cancel();
-    await reference.remove();
+    await reference.onDisconnect().cancel().timeout(_serverTimeout);
+    await reference.remove().timeout(_serverTimeout);
   }
 
   Future<List<Stop>> getRouteStops(String routeId) async {
