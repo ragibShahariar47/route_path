@@ -1,0 +1,19 @@
+// Known weakness: email lookup requires signed-in users to read user documents.
+// A Cloud Function that resolves email lookups is the stricter option later.
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    match /profile_photos/{fileName} {
+      allow read: if signedIn();
+      allow write: if signedIn()
+        && fileName == request.auth.uid + '.jpg'
+        && (request.resource == null
+          || (request.resource.size <= 2 * 1024 * 1024
+            && request.resource.contentType.matches('image/.*')));
+    }
+  }
+}

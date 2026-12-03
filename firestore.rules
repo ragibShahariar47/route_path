@@ -1,0 +1,91 @@
+// Known weakness: email lookup requires signed-in users to read user documents.
+// A Cloud Function that resolves email lookups is the stricter option later.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function owns(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function isParticipant(data) {
+      return signedIn()
+        && data.participantIds is list
+        && request.auth.uid in data.participantIds;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update, delete: if owns(uid);
+
+      match /savedContacts/{contactUid} {
+        allow read, write: if owns(uid);
+      }
+    }
+
+    match /passenger_users/{uid} {
+      allow read: if signedIn();
+      allow write: if owns(uid);
+    }
+
+    match /transport_users/{uid} {
+      allow read: if signedIn();
+      allow write: if owns(uid);
+    }
+
+    match /riders/{uid} {
+      allow read: if signedIn();
+      allow write: if owns(uid);
+    }
+
+    match /transporters/{uid} {
+      allow read: if signedIn();
+      allow write: if owns(uid);
+    }
+
+    match /companies/{companyId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /routes/{routeId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /stops/{stopId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /buses/{busId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /chats/{threadId} {
+      allow read: if isParticipant(resource.data);
+      // Firestore rules cannot inspect RTDB sharing state. Create chat threads
+      // through a Cloud Function that verifies the sharing relationship.
+      allow create: if false;
+      allow update: if isParticipant(resource.data)
+        && isParticipant(request.resource.data)
+        && request.resource.data.participantIds == resource.data.participantIds;
+      allow delete: if isParticipant(resource.data);
+
+      match /messages/{messageId} {
+        function parentChat() {
+          return get(/databases/$(database)/documents/chats/$(threadId)).data;
+        }
+
+        allow read: if isParticipant(parentChat());
+        allow create: if isParticipant(parentChat())
+          && request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if isParticipant(parentChat());
+      }
+    }
+  }
+}

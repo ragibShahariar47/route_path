@@ -1,0 +1,31 @@
+{
+  "rules": {
+    "liveLocations": {
+      ".read": "auth != null",
+      ".indexOn": ["companyId"],
+      "$driverUid": {
+        ".write": "auth != null && auth.uid === $driverUid"
+      }
+    },
+    "riderLocations": {
+      "$ownerUid": {
+        ".read": "auth != null && (auth.uid === $ownerUid || root.child('locationShares').child($ownerUid).child(auth.uid).val() === true)",
+        ".write": "auth != null && auth.uid === $ownerUid"
+      }
+    },
+    "locationShares": {
+      "$ownerUid": {
+        ".read": "auth != null && auth.uid === $ownerUid",
+        ".write": "auth != null && auth.uid === $ownerUid"
+      }
+    },
+    "sharedWithMe": {
+      "$viewerUid": {
+        ".read": "auth != null && auth.uid === $viewerUid",
+        "$ownerUid": {
+          ".write": "auth != null && auth.uid === $ownerUid"
+        }
+      }
+    }
+  }
+}

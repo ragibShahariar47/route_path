@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "479667242283",
+    "firebase_url": "https://route-path-firebase-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "route-path-firebase",
+    "storage_bucket": "route-path-firebase.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:479667242283:android:bec54ecd62514fbee4b16e",
+        "android_client_info": {
+          "package_name": "com.example.route_path"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA4jsm_bWYmmSHh5DR30ec2p2dEuYEcGLU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
