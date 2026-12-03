@@ -5,9 +5,11 @@ Run from anywhere:  python3 tool/generate_road_paths.py
 Stop coordinates are read from lib/services/places_service.dart.
 """
 import json
+import math
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +25,7 @@ def load_stops():
             re.findall(pattern, SOURCE.read_text())]
 
 
-def fetch_path(stops):
+def request_route(stops):
     points = ";".join(f"{lon},{lat}" for _, lat, lon in stops)
     url = f"{SERVER}{points}?overview=full&geometries=geojson&continue_straight=false"
     result = subprocess.run(
@@ -32,8 +34,40 @@ def fetch_path(stops):
     data = json.loads(result.stdout)
     if data.get("code") != "Ok":
         sys.exit(f"OSRM error: {data.get('code')} {data.get('message', '')}")
-    route = data["routes"][0]
-    print(f"  {len(stops)} stops, {route['distance'] / 1000:.1f} km")
+    return data["routes"][0]
+
+
+def meters(a, b):
+    """Approximate straight-line distance between two stops."""
+    x = (b[2] - a[2]) * 111320 * math.cos(math.radians(a[1]))
+    return math.hypot(x, (b[1] - a[1]) * 110574)
+
+
+def fetch_path(stops):
+    """Routes through the stops, skipping any that force a big detour.
+
+    A stop placed on the wrong side of a divided road makes the router drive
+    to the next U-turn and back, so such stops are not used as via points.
+    """
+    via = list(stops)
+    while True:
+        route = request_route(via)
+        legs = [leg["distance"] for leg in route["legs"]]
+        worst, worst_extra = None, 600
+        for i in range(1, len(via) - 1):
+            before, after = meters(via[i - 1], via[i]), meters(via[i], via[i + 1])
+            detour = (legs[i - 1] > 1.7 * before + 300
+                      or legs[i] > 1.7 * after + 300)
+            extra = legs[i - 1] + legs[i] - meters(via[i - 1], via[i + 1])
+            if detour and extra > worst_extra:
+                worst, worst_extra = i, extra
+        if worst is None:
+            break
+        print(f"  skipping via point '{via[worst][0]}' (causes a detour)")
+        del via[worst]
+        time.sleep(2)  # be gentle with the free server
+    print(f"  {len(via)} of {len(stops)} stops used, "
+          f"{route['distance'] / 1000:.1f} km")
     return [(lat, lon) for lon, lat in route["geometry"]["coordinates"]]
 
 
@@ -52,7 +86,7 @@ def main():
     ]
     for index, route in enumerate(routes):
         if index:
-            subprocess.run(["sleep", "2"])  # be gentle with the free server
+            time.sleep(2)
         print(f"{route[0][0]} -> {route[-1][0]}")
         key = "|".join(name for name, _, _ in route)
         lines.append(f"  {json.dumps(key)}: [")
