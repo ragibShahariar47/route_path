@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../services/directions_service.dart';
 import '../services/live_tracking_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/map_markers.dart';
 
 class RouteFareDetailsScreen extends StatefulWidget {
   final DirectionsService directionsService;
@@ -78,19 +79,20 @@ class _RouteFareDetailsScreenState extends State<RouteFareDetailsScreen> {
                                   'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                               userAgentPackageName: 'com.routepath.app',
                             ),
-                            if (routesSnapshot.hasData)
-                              PolylineLayer(
-                                polylines: routesSnapshot.data!
-                                    .where((points) => points.length > 1)
-                                    .map(
-                                      (points) => Polyline(
-                                        points: points,
-                                        color: AppColors.primary,
-                                        strokeWidth: 5,
-                                      ),
-                                    )
-                                    .toList(),
-                              ),
+                            MarkerLayer(
+                              markers: [
+                                for (final points
+                                    in routesSnapshot.data ??
+                                        const <List<LatLng>>[])
+                                  for (final point in points)
+                                    Marker(
+                                      point: point,
+                                      width: 12,
+                                      height: 12,
+                                      child: const StopDot(),
+                                    ),
+                              ],
+                            ),
                             MarkerLayer(
                               markers: buses
                                   .map(

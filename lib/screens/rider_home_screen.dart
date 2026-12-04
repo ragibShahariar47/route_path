@@ -48,16 +48,7 @@ class RiderHomeScreen extends StatefulWidget {
 class _RiderHomeScreenState extends State<RiderHomeScreen> {
   // TODO(api): replace with the rider's real position from geolocator:
   //   final pos = await Geolocator.getCurrentPosition();
-  static const _dhaka = LatLng(23.8103, 90.4125);
-  static const _routeColors = [
-    AppColors.primary,
-    AppColors.secondary,
-    AppColors.tertiaryContainer,
-    AppColors.error,
-    Color(0xFF6750A4),
-    Color(0xFF006874),
-  ];
-  final _mapController = MapController();
+  static const _dhaka = LatLng(23.8103, 90.4125);  final _mapController = MapController();
 
   List<Stop> _nearbyStops = [];
   List<Stop> _routeStops = [];
@@ -370,7 +361,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not load route polylines: $error')),
+          SnackBar(content: Text('Could not load routes: $error')),
         );
       }
     }
@@ -1110,55 +1101,21 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                           'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                       userAgentPackageName: 'com.routepath.app',
                     ),
-                    if (_isTransport)
-                      PolylineLayer(
-                        polylines: [
-                          for (final entry in _companyRoutes.asMap().entries)
-                            if (entry.value.polyline.length >= 2)
-                              Polyline(
-                                points: entry.value.polyline,
-                                color:
-                                    _routeColors[entry.key %
-                                        _routeColors.length],
-                                strokeWidth: 5,
-                              ),
-                        ],
-                      ),
-                    if (_isRider)
-                      PolylineLayer(
-                        polylines: [
-                          for (final entry
-                              in _nearbyRiderRoutes.asMap().entries)
-                            Polyline(
-                              points: entry.value.polyline,
-                              color:
-                                  _routeColors[entry.key % _routeColors.length],
-                              strokeWidth: 4,
+                    MarkerLayer(
+                      markers: [
+                        for (final route
+                            in _isTransport
+                                ? _companyRoutes
+                                : _nearbyRiderRoutes)
+                          for (final stop in route.stops)
+                            Marker(
+                              point: stop.location,
+                              width: 12,
+                              height: 12,
+                              child: const StopDot(),
                             ),
-                        ],
-                      ),
-                    if (_isTransport)
-                      MarkerLayer(
-                        markers: [
-                          for (final route in _companyRoutes)
-                            for (final stop in route.stops)
-                              Marker(
-                                point: stop.location,
-                                width: 12,
-                                height: 12,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: AppColors.surfaceContainerLowest,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: AppColors.primary,
-                                      width: 2,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                        ],
-                      ),
+                      ],
+                    ),
                     if (_isRider && _riderLocation != null)
                       CircleLayer(
                         circles: [

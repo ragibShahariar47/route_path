@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../models/models.dart';
 import '../services/live_tracking_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/map_markers.dart';
 import '../widgets/rider_app_bar.dart';
 import '../widgets/rider_bottom_nav.dart';
 
@@ -126,16 +127,17 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
                                     'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                                 userAgentPackageName: 'com.routepath.app',
                               ),
-                              if (routePoints.length > 1)
-                                PolylineLayer(
-                                  polylines: [
-                                    Polyline(
-                                      points: routePoints,
-                                      color: AppColors.primary,
-                                      strokeWidth: 5,
+                              MarkerLayer(
+                                markers: [
+                                  for (final point in routePoints)
+                                    Marker(
+                                      point: point,
+                                      width: 12,
+                                      height: 12,
+                                      child: const StopDot(),
                                     ),
-                                  ],
-                                ),
+                                ],
+                              ),
                               MarkerLayer(
                                 markers: [
                                   Marker(

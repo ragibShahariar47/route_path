@@ -339,3 +339,19 @@ class _PulsingRingState extends State<_PulsingRing>
     );
   }
 }
+
+/// Small circle marking a bus stop on the map.
+class StopDot extends StatelessWidget {
+  const StopDot({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surfaceContainerLowest,
+        shape: BoxShape.circle,
+        border: Border.all(color: AppColors.primary, width: 2),
+      ),
+    );
+  }
+}
