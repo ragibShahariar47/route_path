@@ -90,6 +90,7 @@ class OperatorSharingService extends ChangeNotifier {
         ).listen(
           (position) {
             _position = LatLng(position.latitude, position.longitude);
+            _log('GPS ${position.latitude}, ${position.longitude}');
             notifyListeners();
             unawaited(_publish());
           },
@@ -149,8 +150,10 @@ class OperatorSharingService extends ChangeNotifier {
     String? error;
     try {
       await request;
+      _log('sent to Firebase');
     } catch (e) {
       error = '$e';
+      _log('send failed: $e');
     }
     if (session != _session) return;
     _inFlight = null;
@@ -158,6 +161,12 @@ class OperatorSharingService extends ChangeNotifier {
       _error = error;
       notifyListeners();
     }
+  }
+
+  /// Shows in the `flutter run` terminal whether updates continue in the
+  /// background.
+  void _log(String message) {
+    if (kDebugMode) debugPrint('[sharing ${DateTime.now()}] $message');
   }
 
   LocationSettings _backgroundSettings() {
