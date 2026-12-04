@@ -71,7 +71,14 @@ class _BusSelectionScreenState extends State<BusSelectionScreen> {
         companyName:
             bus.companyName ?? widget.authService.transportCompanyName,
       );
-      if (context.mounted) context.goNamed('home');
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Bus selected. Tap Share to be visible on this bus.'),
+          ),
+        );
+        context.goNamed('home');
+      }
     } on FirebaseException catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

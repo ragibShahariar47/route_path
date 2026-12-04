@@ -81,6 +81,8 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   StreamSubscription<List<SharedRider>>? _sharedRidersSubscription;
   LatLng? _operatorLocation;
   String? _lastSharingError;
+  // The map follows the operator's own marker until the map is dragged.
+  bool _followOperator = true;
   bool _riderSharing = false;
   bool _didFitCompanyRoutes = false;
   int _busRouteLoadGeneration = 0;
@@ -335,6 +337,13 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       }
       return;
     }
+    if (_driverUid.isNotEmpty && !widget.operatorSharing.isConnecting) {
+      unawaited(
+        widget.trackingService
+            .stopOperatorSharing(_driverUid)
+            .catchError((_) {}),
+      );
+    }
     if (!await _requestLocationPermission() || !mounted) return;
     try {
       final position = await _getCurrentPosition();
@@ -348,6 +357,15 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         );
       }
     }
+  }
+
+  void _followOwnMarker() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final location = _operatorLocation;
+      if (mounted && _followOperator && location != null) {
+        _mapController.move(location, _mapController.camera.zoom);
+      }
+    });
   }
 
   /// Moves the operator's own marker while not sharing.
@@ -383,6 +401,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         _routeStops = _matchingRoute?.route.stops ?? const [];
       }
     });
+    _followOwnMarker();
     final error = sharing.error;
     if (error != null && _lastSharingError == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -556,6 +575,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         _routeStops = _matchingRoute?.route.stops ?? const [];
       });
     }
+    if (!centerMap) _followOwnMarker();
     if (centerMap) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _mapController.move(location, 15);
@@ -1089,6 +1109,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                         ? (_riderLocation ?? _dhaka)
                         : _dhaka,
                     initialZoom: 13,
+                    onPositionChanged: (_, hasGesture) {
+                      if (hasGesture && _isTransport && _followOperator) {
+                        setState(() => _followOperator = false);
+                      }
+                    },
                   ),
                   children: [
                     TileLayer(
@@ -1208,6 +1233,22 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
                           ),
                       ],
                     ),
+                    if (_isTransport && !_followOperator)
+                      Align(
+                        alignment: Alignment.topRight,
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          child: FloatingActionButton.small(
+                            heroTag: 'follow-operator',
+                            tooltip: 'Follow my bus',
+                            onPressed: () {
+                              setState(() => _followOperator = true);
+                              _followOwnMarker();
+                            },
+                            child: const Icon(Icons.my_location),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
