@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../services/auth_service.dart';
 import '../services/company_service.dart';
+import '../services/operator_sharing_service.dart';
 import '../theme/app_theme.dart';
 
 /// Second step of operator registration: after choosing the transport
@@ -14,11 +15,13 @@ import '../theme/app_theme.dart';
 class BusSelectionScreen extends StatefulWidget {
   final AuthService authService;
   final CompanyService companyService;
+  final OperatorSharingService operatorSharing;
 
   const BusSelectionScreen({
     super.key,
     required this.authService,
     required this.companyService,
+    required this.operatorSharing,
   });
 
   @override
@@ -54,6 +57,8 @@ class _BusSelectionScreenState extends State<BusSelectionScreen> {
 
     setState(() => _isSaving = true);
     try {
+      // The old bus must not stay visible after switching.
+      await widget.operatorSharing.stop();
       await widget.authService.saveTransportBus(
         busId: bus.id,
         busName: bus.name,

@@ -55,7 +55,11 @@ class LiveTrackingService {
     required LatLng position,
     required List<BusRoute> companyRoutes,
   }) async {
-    final match = nearestRoute(position, companyRoutes, thresholdMeters: 50);
+    final match = nearestRoute(
+      position,
+      companyRoutes,
+      thresholdMeters: onRouteThresholdMeters,
+    );
     final onRoute = match != null;
     final routeId = match?.route.id ?? '';
     final progress = match?.progressMeters ?? 0;

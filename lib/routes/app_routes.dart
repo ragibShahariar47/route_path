@@ -25,6 +25,7 @@ import '../services/destination_service.dart';
 import '../services/directions_service.dart';
 import '../services/live_tracking_service.dart';
 import '../services/notifications_service.dart';
+import '../services/operator_sharing_service.dart';
 import '../services/places_service.dart';
 import '../services/company_service.dart';
 
@@ -54,6 +55,7 @@ class AppRoutes {
     required DirectionsService directionsService,
     required PlacesService placesService,
     required LiveTrackingService trackingService,
+    required OperatorSharingService operatorSharing,
     required ChatService chatService,
     required ActivityService activityService,
     required NotificationsService notificationsService,
@@ -118,6 +120,7 @@ class AppRoutes {
              path: '/home',
              name: home,
              builder: (_, _) => RiderHomeScreen(
+               operatorSharing: operatorSharing,
                placesService: placesService,
                trackingService: trackingService,
                companyService: companyService,
@@ -206,6 +209,7 @@ class AppRoutes {
              path: '/profile',
              name: profile,
              builder: (_, _) => ProfileSettingsScreen(
+               operatorSharing: operatorSharing,
                authService: authService,
                trackingService: trackingService,
              ),
@@ -245,6 +249,7 @@ class AppRoutes {
              path: '/bus-selection',
              name: 'bus-selection',
              builder: (_, _) => BusSelectionScreen(
+               operatorSharing: operatorSharing,
                authService: authService,
                companyService: companyService,
              ),

@@ -6,6 +6,7 @@ import 'services/auth_service.dart';
 import 'services/directions_service.dart';
 import 'services/places_service.dart';
 import 'services/live_tracking_service.dart';
+import 'services/operator_sharing_service.dart';
 import 'services/chat_service.dart';
 import 'services/activity_service.dart';
 import 'services/notifications_service.dart';
@@ -36,6 +37,7 @@ class _RoutePathAppState extends State<RoutePathApp> {
   late final DirectionsService _directionsService;
   late final PlacesService _placesService;
   late final LiveTrackingService _trackingService;
+  late final OperatorSharingService _operatorSharing;
   late final ChatService _chatService;
   late final ActivityService _activityService;
   late final NotificationsService _notificationsService;
@@ -50,6 +52,7 @@ class _RoutePathAppState extends State<RoutePathApp> {
     _directionsService = DirectionsService();
     _placesService = PlacesService();
     _trackingService = LiveTrackingService();
+    _operatorSharing = OperatorSharingService(_trackingService);
     _activityService = ActivityService();
     _notificationsService = NotificationsService();
     _companyService = CompanyService();
@@ -61,6 +64,7 @@ class _RoutePathAppState extends State<RoutePathApp> {
       directionsService: _directionsService,
       placesService: _placesService,
       trackingService: _trackingService,
+      operatorSharing: _operatorSharing,
       chatService: _chatService,
       activityService: _activityService,
       notificationsService: _notificationsService,

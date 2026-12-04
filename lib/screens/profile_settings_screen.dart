@@ -6,17 +6,20 @@ import 'package:image_picker/image_picker.dart';
 
 import '../services/auth_service.dart';
 import '../services/live_tracking_service.dart';
+import '../services/operator_sharing_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/map_markers.dart';
 
 class ProfileSettingsScreen extends StatefulWidget {
   final AuthService authService;
   final LiveTrackingService trackingService;
+  final OperatorSharingService operatorSharing;
 
   const ProfileSettingsScreen({
     super.key,
     required this.authService,
     required this.trackingService,
+    required this.operatorSharing,
   });
 
   @override
@@ -87,6 +90,7 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
     if (uid == null) return;
     setState(() => _isChangingCompany = true);
     try {
+      await widget.operatorSharing.stop();
       await widget.trackingService.stopOperatorSharing(uid);
       await widget.authService.changeTransportCompany();
     } catch (error) {
@@ -190,6 +194,15 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
                     title: Text(
                       authService.transportCompanyName ?? 'No company selected',
                     ),
+                    subtitle: Text(
+                      authService.transportBusName ?? 'No bus selected',
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  _SettingsRow(
+                    icon: Icons.directions_bus,
+                    label: 'Change bus',
+                    onTap: () => context.pushNamed('bus-selection'),
                   ),
                   const Divider(height: 1),
                   _SettingsRow(
@@ -230,6 +243,12 @@ class _ProfileSettingsScreenState extends State<ProfileSettingsScreen> {
             label: 'Log out',
             isDestructive: true,
             onTap: () async {
+              try {
+                // Remove the live entry while still signed in.
+                await widget.operatorSharing.stop();
+              } catch (_) {
+                // Offline: the server removes it when the connection drops.
+              }
               await authService.signOut();
               if (context.mounted) {
                 context.goNamed('onboarding');

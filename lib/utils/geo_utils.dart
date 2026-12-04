@@ -59,6 +59,10 @@ double progressAlongPolylineMeters(LatLng point, List<LatLng> polyline) {
   return progress;
 }
 
+/// How far a bus may be from the straight lines between stops and still count
+/// as on route. Real roads curve away from those lines.
+const double onRouteThresholdMeters = 200;
+
 RouteMatch? nearestRoute(
   LatLng point,
   List<BusRoute> routes, {

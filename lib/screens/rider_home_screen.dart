@@ -14,6 +14,7 @@ import '../services/company_service.dart';
 import '../services/contacts_service.dart';
 import '../services/destination_service.dart';
 import '../services/live_tracking_service.dart';
+import '../services/operator_sharing_service.dart';
 import '../services/places_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/geo_utils.dart';
@@ -38,8 +39,11 @@ class RiderHomeScreen extends StatefulWidget {
     required this.destinationService,
     required this.contactsService,
     required this.chatService,
+    required this.operatorSharing,
     this.authService,
   });
+
+  final OperatorSharingService operatorSharing;
 
   @override
   State<RiderHomeScreen> createState() => _RiderHomeScreenState();
@@ -76,9 +80,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   StreamSubscription<List<LiveBus>>? _companyBusesSubscription;
   StreamSubscription<List<SharedRider>>? _sharedRidersSubscription;
   LatLng? _operatorLocation;
-  bool _operatorSharing = false;
-  bool _operatorConnecting = false;
-  Timer? _operatorHeartbeat;
+  String? _lastSharingError;
   bool _riderSharing = false;
   bool _didFitCompanyRoutes = false;
   int _busRouteLoadGeneration = 0;
@@ -89,11 +91,14 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   bool get _isRider => widget.authService?.isRider ?? !_isTransport;
   String? get _companyId => widget.authService?.transportCompanyId;
   String get _driverUid => widget.authService?.user?.uid ?? '';
+  bool get _operatorSharing => widget.operatorSharing.isSharing;
 
   @override
   void initState() {
     super.initState();
     if (_isTransport) {
+      widget.operatorSharing.addListener(_onSharingChanged);
+      if (_operatorSharing) _operatorLocation = widget.operatorSharing.position;
       _initializeTransporter();
     } else if (_isRider) {
       widget.destinationService.addListener(_onDestinationChanged);
@@ -320,29 +325,22 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           );
     }
 
+    if (_operatorSharing) {
+      // Already sharing: the sharing service provides the position.
+      final location = widget.operatorSharing.position;
+      if (location != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _mapController.move(location, 15);
+        });
+      }
+      return;
+    }
     if (!await _requestLocationPermission() || !mounted) return;
     try {
       final position = await _getCurrentPosition();
-      if (!mounted) return;
+      if (!mounted || _operatorSharing) return;
       _updateOperatorPosition(position, centerMap: true);
-      _operatorLocationSubscription =
-          Geolocator.getPositionStream(
-            locationSettings: const LocationSettings(
-              accuracy: LocationAccuracy.high,
-              distanceFilter: 10,
-            ),
-          ).listen(
-            _updateOperatorPosition,
-            onError: (Object error) {
-              if (mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Could not update your location: $error'),
-                  ),
-                );
-              }
-            },
-          );
+      _watchOwnPosition();
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -350,6 +348,48 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         );
       }
     }
+  }
+
+  /// Moves the operator's own marker while not sharing.
+  void _watchOwnPosition() {
+    // While sharing, the service must be the one to open the position stream.
+    if (_operatorSharing || widget.operatorSharing.isConnecting) return;
+    _operatorLocationSubscription?.cancel();
+    _operatorLocationSubscription =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 10,
+          ),
+        ).listen(
+          _updateOperatorPosition,
+          onError: (Object error) {
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Could not update your location: $error')),
+              );
+            }
+          },
+        );
+  }
+
+  void _onSharingChanged() {
+    if (!mounted) return;
+    final sharing = widget.operatorSharing;
+    final location = sharing.position;
+    setState(() {
+      if (sharing.isSharing && location != null) {
+        _operatorLocation = location;
+        _routeStops = _matchingRoute?.route.stops ?? const [];
+      }
+    });
+    final error = sharing.error;
+    if (error != null && _lastSharingError == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not share your location: $error')),
+      );
+    }
+    _lastSharingError = error;
   }
 
   Future<void> _loadRiderStructuredRoutes() async {
@@ -495,10 +535,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       _routeStops = _matchingRoute?.route.stops ?? const [];
     });
     _fitCompanyRoutesOnce(routes);
-    final location = _operatorLocation;
-    if (_operatorSharing && location != null) {
-      unawaited(_publishOperatorPosition(location));
-    }
+    widget.operatorSharing.updateRoutes(routes);
   }
 
   void _refreshRiderRoutes() {
@@ -595,42 +632,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
     });
   }
 
-  Future<bool> _publishOperatorPosition(LatLng position) async {
-    final auth = widget.authService;
-    final user = auth?.user;
-    final companyId = _companyId;
-    if (user == null || companyId == null || companyId.isEmpty) return false;
-    try {
-      await widget.trackingService.pushOperatorLocation(
-        driverUid: user.uid,
-        driverName:
-            auth?.displayName ?? user.email?.split('@').first ?? 'Bus operator',
-        photoUrl: auth?.photoUrl,
-        companyId: companyId,
-        companyName: auth?.transportCompanyName ?? 'Company',
-        position: position,
-        companyRoutes: _companyRoutes,
-      );
-      return true;
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not share your location: $error')),
-        );
-      }
-      return false;
-    }
-  }
-
   Future<void> _shareAsOperator() async {
-    if (_operatorSharing) {
-      _operatorHeartbeat?.cancel();
-      await _sharingLocationSubscription?.cancel();
-      _sharingLocationSubscription = null;
+    final sharing = widget.operatorSharing;
+    if (sharing.isSharing) {
       try {
-        if (_driverUid.isNotEmpty) {
-          await widget.trackingService.stopOperatorSharing(_driverUid);
-        }
+        await sharing.stop();
       } catch (error) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -638,13 +644,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
           );
         }
       }
-      if (mounted) {
-        setState(() => _operatorSharing = false);
-      }
+      if (mounted) _watchOwnPosition();
       return;
     }
 
-    if (_operatorConnecting) return;
+    if (sharing.isConnecting) return;
     if (!await _requestLocationPermission() || !mounted) return;
     final companyId = _companyId;
     final companyName =
@@ -656,7 +660,7 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Share your location?'),
         content: Text(
-          'Your location will be visible to buses of $companyName and to riders within 300 m while you are on a route.',
+          'Your location will be visible to buses of $companyName and to riders within 300 m while you are on a route. Sharing continues when the screen is off or you use other apps, until you stop it.',
         ),
         actions: [
           TextButton(
@@ -690,49 +694,34 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
         return;
       }
     }
-    _operatorConnecting = true;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Connecting to the server...')),
     );
-    final published = await _publishOperatorPosition(currentPosition);
-    _operatorConnecting = false;
-    if (!mounted) return;
-    if (!published) {
-      // Drop the write that may still be queued, so it is not sent later.
-      unawaited(
-        widget.trackingService.stopOperatorSharing(user.uid).catchError((_) {}),
+    // Geolocator keeps one position stream, so close this one first to let the
+    // sharing service open it with background settings.
+    await _operatorLocationSubscription?.cancel();
+    _operatorLocationSubscription = null;
+    final auth = widget.authService;
+    try {
+      await sharing.start(
+        driverUid: user.uid,
+        driverName:
+            auth?.displayName ?? user.email?.split('@').first ?? 'Bus operator',
+        photoUrl: auth?.photoUrl,
+        companyId: companyId,
+        companyName: auth?.transportCompanyName ?? 'Company',
+        companyRoutes: _companyRoutes,
+        initialPosition: currentPosition,
       );
-      return;
-    }
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
-    setState(() => _operatorSharing = true);
-    // Republish while the bus is standing still (no GPS updates then).
-    _operatorHeartbeat = Timer.periodic(const Duration(seconds: 15), (_) {
-      final location = _operatorLocation;
-      if (location != null) unawaited(_publishOperatorPosition(location));
-    });
-    _sharingLocationSubscription =
-        Geolocator.getPositionStream(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            distanceFilter: 10,
-          ),
-        ).listen(
-          (position) => unawaited(
-            _publishOperatorPosition(
-              LatLng(position.latitude, position.longitude),
-            ),
-          ),
-          onError: (Object error) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('Could not share your location: $error'),
-                ),
-              );
-            }
-          },
+      if (mounted) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    } catch (error) {
+      if (mounted) {
+        _watchOwnPosition();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not share your location: $error')),
         );
+      }
+    }
   }
 
   String get _riderDisplayName {
@@ -973,7 +962,9 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
 
   @override
   void dispose() {
-    _operatorHeartbeat?.cancel();
+    if (_isTransport) {
+      widget.operatorSharing.removeListener(_onSharingChanged);
+    }
     _operatorLocationSubscription?.cancel();
     _riderLocationSubscription?.cancel();
     _sharingLocationSubscription?.cancel();
@@ -993,7 +984,11 @@ class _RiderHomeScreenState extends State<RiderHomeScreen> {
   RouteMatch? get _matchingRoute {
     final location = _operatorLocation;
     if (location == null) return null;
-    return nearestRoute(location, _companyRoutes, thresholdMeters: 50);
+    return nearestRoute(
+      location,
+      _companyRoutes,
+      thresholdMeters: onRouteThresholdMeters,
+    );
   }
 
   List<Stop> get _transporterDisplayStops {
