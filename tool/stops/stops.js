@@ -1,6 +1,7 @@
 // Helps fill the Firestore `stops` collection with roadside coordinates.
 //
 //   node stops.js find            read buses, suggest coordinates -> stops.csv
+//   node stops.js report Raida    compare one bus's stops with OpenStreetMap
 //   node stops.js upload          preview the approved rows
 //   node stops.js upload --write  save the approved rows to Firestore
 //
@@ -10,7 +11,8 @@ const path = require('path');
 
 const CSV = path.join(__dirname, 'stops.csv');
 const COLUMNS = ['slug', 'name', 'buses', 'latitude', 'longitude', 'source',
-  'matched_name', 'other_matches', 'check_link', 'approved'];
+  'matched_name', 'other_matches', 'osm_latitude', 'osm_longitude', 'gap_metres',
+  'check_link', 'approved'];
 // Greater Dhaka: south, west, north, east.
 const AREA = [23.55, 90.15, 24.10, 90.65];
 
@@ -117,6 +119,22 @@ function fromCsv(text) {
   return rows.map((r) => Object.fromEntries(header.map((h, i) => [h.trim(), r[i] ?? ''])));
 }
 
+function metres(lat1, lon1, lat2, lon2) {
+  const x = (lon2 - lon1) * 111320 * Math.cos((lat1 * Math.PI) / 180);
+  return Math.round(Math.hypot(x, (lat2 - lat1) * 110574));
+}
+
+// Shows how far each row is from the closest OpenStreetMap stop of that name.
+function addOsmComparison(row, places) {
+  const here = [Number(row.latitude), Number(row.longitude)];
+  const known = Boolean(row.latitude && row.longitude);
+  const [best] = matchStop(row.name, places)
+    .map((m) => ({ ...m, gap: known ? metres(...here, m.lat, m.lon) : '' }))
+    .sort((a, b) => b.score - a.score || a.gap - b.gap);
+  return { ...row, osm_latitude: best?.lat ?? '', osm_longitude: best?.lon ?? '',
+    gap_metres: best?.gap ?? '' };
+}
+
 function openFirestore() {
   const { initializeApp, cert } = require('firebase-admin/app');
   const { getFirestore } = require('firebase-admin/firestore');
@@ -137,7 +155,9 @@ async function find() {
     const row = { slug: stop.slug, name: stop.name, buses: [...stop.buses].join('; ') };
     const old = previous.get(stop.slug);
     // Keep anything you already typed or approved.
-    if (old && (old.latitude || old.approved)) return { ...old, buses: row.buses };
+    if (old && (old.latitude || old.approved)) {
+      return addOsmComparison({ ...old, buses: row.buses }, places);
+    }
     const existing = saved.get(stop.slug);
     if (existing) {
       Object.assign(row, { latitude: existing.latitude ?? existing.lat,
@@ -152,7 +172,7 @@ async function find() {
     }
     const target = row.latitude ? `${row.latitude},${row.longitude}` : `${stop.name} bus stop, Dhaka`;
     row.check_link = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(target)}`;
-    return row;
+    return addOsmComparison(row, places);
   });
   rows.sort((a, b) => a.name.localeCompare(b.name));
   fs.writeFileSync(CSV, toCsv(rows));
@@ -163,6 +183,8 @@ async function find() {
     console.log('\nThe app uses the `route` names instead of the longer stop list for:');
     shortRoutes.forEach((line) => console.log(`  ${line}`));
   }
+  const far = rows.filter((r) => Number(r.gap_metres) > 150);
+  console.log(`${far.length} stops are over 150 m from the OpenStreetMap stop of the same name`);
   console.log(`\nReview ${CSV}`);
 }
 
@@ -179,6 +201,13 @@ function approvedRows(rows) {
     else bad.push(`${row.name}: "${row.latitude}, ${row.longitude}" is missing or outside Dhaka`);
   }
   return { good, bad };
+}
+
+function report(bus) {
+  const rows = fromCsv(fs.readFileSync(CSV, 'utf8'))
+    .filter((r) => !bus || r.buses.split('; ').includes(bus));
+  console.table(rows.map((r) => ({ name: r.name, latitude: r.latitude, longitude: r.longitude,
+    osm_latitude: r.osm_latitude, osm_longitude: r.osm_longitude, gap_metres: r.gap_metres })));
 }
 
 async function upload(write) {
@@ -198,12 +227,15 @@ async function upload(write) {
   console.log('Saved to Firestore.');
 }
 
-if (require.main === module) {
+function main() {
   const [command, flag] = process.argv.slice(2);
+  if (command === 'report') return report(flag);
   const task = command === 'find' ? find()
     : command === 'upload' ? upload(flag === '--write') : null;
-  if (!task) console.log('Usage: node stops.js find | upload [--write]');
+  if (!task) console.log('Usage: node stops.js find | report [bus] | upload [--write]');
   else task.catch((error) => { console.error(error.message); process.exitCode = 1; });
 }
+
+if (require.main === module) main();
 
 module.exports = { slugify, similarity, collectStops, matchStop, toCsv, fromCsv, approvedRows };
