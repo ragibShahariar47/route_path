@@ -46,3 +46,9 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firebase admin keys must never be committed
+serviceAccountKey*.json
+*firebase-adminsdk*.json
+node_modules/
+tool/stops/stops.csv
