@@ -36,7 +36,8 @@ class RiderAppBar extends StatelessWidget implements PreferredSizeWidget {
     final canGoBack = showBackButton || context.canPop();
     return AppBar(
       automaticallyImplyLeading: false,
-      leadingWidth: canGoBack ? 148 : 96,
+      // The "Sharing" label with its green dot needs more room than "Share".
+      leadingWidth: (canGoBack ? 48 : 0) + (isSharing ? 128 : 104),
       leading: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -79,11 +80,14 @@ class RiderAppBar extends StatelessWidget implements PreferredSizeWidget {
             Icon(Icons.directions_bus_filled, color: AppColors.primary),
             const SizedBox(width: 6),
           ],
-          Text(
-            companyName ?? titleOverride ?? 'RoutePath',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              companyName ?? titleOverride ?? 'RoutePath',
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                color: AppColors.primary,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ],
