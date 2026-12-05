@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>RoutePath stops</title>
+<link rel="stylesheet" href="/leaflet.css">
+<style>
+  body { margin: 0; display: flex; height: 100vh; font: 14px system-ui, sans-serif; color: #17201c; }
+  aside { width: 340px; display: flex; flex-direction: column; border-right: 1px solid #ccc; }
+  header, footer { padding: 12px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  header p { margin: 0; color: #555; }
+  ol { flex: 1; overflow: auto; margin: 0; padding: 0; list-style: none; }
+  li { padding: 8px 12px; border-top: 1px solid #eee; cursor: pointer; }
+  li.selected { background: #e7f4ee; }
+  .line { display: flex; gap: 8px; align-items: center; }
+  .line b { flex: 1; }
+  small { color: #666; }
+  .tools { margin-top: 8px; display: grid; gap: 6px; }
+  input[type=text] { padding: 6px; font: inherit; }
+  button { padding: 10px; font: inherit; width: 100%; background: #0b7a55; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  button:disabled { background: #aaa; }
+  #map { flex: 1; }
+  .pin { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px #0006;
+    color: #fff; font: bold 12px/24px system-ui; text-align: center; background: #d9730d; }
+  .pin.checked { background: #0b7a55; }
+  .pin.selected { outline: 3px solid #1d4ed8; }
+</style>
+</head>
+<body>
+<aside>
+  <header>
+    <h1 id="title">Loading...</h1>
+    <p>Pick a stop, then drag its pin or click the roadside spot on the map. Green stops will be saved.</p>
+  </header>
+  <ol id="list"></ol>
+  <footer><button id="save" disabled>Save to Firestore</button><p id="status"></p></footer>
+</aside>
+<div id="map"></div>
+<script src="/leaflet.js"></script>
+<script>
+const LABELS = { yours: 'your coordinates', approved: 'approved earlier', search: 'found by "bus stand" search, please check',
+  osm: 'OpenStreetMap match, please check', old: 'old saved value, please check', missing: 'no location yet' };
+const map = L.map('map').setView([23.8103, 90.4125], 12);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+const list = document.getElementById('list');
+const button = document.getElementById('save');
+const status = document.getElementById('status');
+let stops = [], markers = [], selected = -1;
+
+const has = (s) => s.latitude !== null && s.latitude !== undefined;
+const el = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+
+function icon(i) {
+  const s = stops[i];
+  return L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 14],
+    html: `<div class="pin ${s.checked ? 'checked' : ''} ${i === selected ? 'selected' : ''}">${i + 1}</div>` });
+}
+
+function drawMarker(i) {
+  const s = stops[i];
+  if (!has(s)) return;
+  if (!markers[i]) {
+    markers[i] = L.marker([s.latitude, s.longitude], { draggable: true, icon: icon(i) }).addTo(map)
+      .on('click', () => select(i))
+      .on('dragend', (e) => { const p = e.target.getLatLng(); selected = i; place(i, p.lat, p.lng); });
+    markers[i].bindTooltip('');
+  }
+  markers[i].setLatLng([s.latitude, s.longitude]).setIcon(icon(i));
+  markers[i].setTooltipContent(el('span', { textContent: s.name }));
+}
+
+function place(i, latitude, longitude) {
+  Object.assign(stops[i], { latitude: +latitude.toFixed(7), longitude: +longitude.toFixed(7), kind: 'yours', checked: true });
+  render();
+}
+
+function select(i, move) {
+  selected = i;
+  render();
+  if (move && has(stops[i])) map.setView([stops[i].latitude, stops[i].longitude], 17);
+}
+
+function render() {
+  const scroll = list.scrollTop;
+  list.replaceChildren(...stops.map((s, i) => {
+    const box = el('input', { type: 'checkbox', checked: s.checked, disabled: !has(s), title: 'Save this stop' });
+    box.onclick = (e) => { e.stopPropagation(); s.checked = box.checked; render(); };
+    const item = el('li', { className: i === selected ? 'selected' : '', onclick: () => select(i, true) },
+      el('div', { className: 'line' }, el('b', { textContent: `${i + 1}. ${s.name}` }), box),
+      el('small', { textContent: LABELS[s.kind] }));
+    if (i === selected) {
+      const paste = el('input', { type: 'text', placeholder: 'Paste "lat, long" here and press Enter' });
+      paste.onkeydown = (e) => {
+        if (e.key !== 'Enter') return;
+        const [lat, lng] = paste.value.split(',').map(Number);
+        if (!(lat > 23 && lat < 25 && lng > 89 && lng < 91)) { status.textContent = 'That is not a Dhaka "lat, long" pair.'; return; }
+        place(i, lat, lng);
+        map.setView([lat, lng], 17);
+      };
+      const link = el('a', { target: '_blank', rel: 'noreferrer', textContent: 'Look for this bus stand in Google Maps',
+        href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.name + ' bus stand, Dhaka') });
+      const tools = el('div', { className: 'tools', onclick: (e) => e.stopPropagation() }, paste, link);
+      item.append(tools);
+    }
+    return item;
+  }));
+  list.scrollTop = scroll;
+  stops.forEach((s, i) => drawMarker(i));
+  const count = stops.filter((s) => s.checked).length;
+  button.textContent = `Save ${count} checked stops to Firestore`;
+  button.disabled = !count;
+}
+
+map.on('click', (e) => { if (selected >= 0) place(selected, e.latlng.lat, e.latlng.lng); });
+
+button.onclick = async () => {
+  const chosen = stops.filter((s) => s.checked);
+  if (!confirm(`Save ${chosen.length} stops to Firestore?`)) return;
+  button.disabled = true;
+  status.textContent = 'Saving...';
+  try {
+    const response = await fetch('/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(chosen) });
+    if (!response.ok) throw new Error(await response.text());
+    status.textContent = `Saved ${(await response.json()).count} stops.`;
+  } catch (error) {
+    status.textContent = 'Not saved: ' + error.message;
+  }
+  button.disabled = false;
+};
+
+fetch('/stops').then((r) => r.json()).then((data) => {
+  stops = data.stops;
+  document.getElementById('title').textContent = `${data.bus}: ${stops.length} stops`;
+  render();
+  const points = stops.filter(has).map((s) => [s.latitude, s.longitude]);
+  if (points.length) map.fitBounds(points, { padding: [30, 30] });
+});
+</script>
+</body>
+</html>

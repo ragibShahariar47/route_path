@@ -2,6 +2,7 @@
 //
 //   node stops.js find            read buses, suggest coordinates -> stops.csv
 //   node stops.js report Raida    compare one bus's stops with OpenStreetMap
+//   node stops.js map Raida       place one bus's stops on a map and save them
 //   node stops.js upload          preview the approved rows
 //   node stops.js upload --write  save the approved rows to Firestore
 //
@@ -188,6 +189,9 @@ async function find() {
   console.log(`\nReview ${CSV}`);
 }
 
+const inArea = (latitude, longitude) => latitude >= AREA[0] && latitude <= AREA[2] &&
+  longitude >= AREA[1] && longitude <= AREA[3];
+
 function approvedRows(rows) {
   const good = [];
   const bad = [];
@@ -195,9 +199,7 @@ function approvedRows(rows) {
     if (row.approved.trim().toLowerCase() !== 'yes') continue;
     const latitude = Number(row.latitude);
     const longitude = Number(row.longitude);
-    const inside = latitude >= AREA[0] && latitude <= AREA[2] &&
-      longitude >= AREA[1] && longitude <= AREA[3];
-    if (inside) good.push({ slug: row.slug, name: row.name, latitude, longitude });
+    if (inArea(latitude, longitude)) good.push({ slug: row.slug, name: row.name, latitude, longitude });
     else bad.push(`${row.name}: "${row.latitude}, ${row.longitude}" is missing or outside Dhaka`);
   }
   return { good, bad };
@@ -230,12 +232,15 @@ async function upload(write) {
 function main() {
   const [command, flag] = process.argv.slice(2);
   if (command === 'report') return report(flag);
-  const task = command === 'find' ? find()
+  const task = command === 'map' ? require('./map').openMap(flag)
+    : command === 'find' ? find()
     : command === 'upload' ? upload(flag === '--write') : null;
-  if (!task) console.log('Usage: node stops.js find | report [bus] | upload [--write]');
+  if (!task) console.log('Usage: node stops.js find | map <bus> | report [bus] | upload [--write]');
   else task.catch((error) => { console.error(error.message); process.exitCode = 1; });
 }
 
-if (require.main === module) main();
+module.exports = { AREA, CSV, slugify, similarity, simplify, metres, inArea, collectStops,
+  matchStop, toCsv, fromCsv, approvedRows, openFirestore };
 
-module.exports = { slugify, similarity, collectStops, matchStop, toCsv, fromCsv, approvedRows };
+// Last, so that map.js can load the exports above.
+if (require.main === module) main();
