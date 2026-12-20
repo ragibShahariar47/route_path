@@ -486,7 +486,7 @@ class _Message extends StatelessWidget {
           children: [
             Text(text, textAlign: TextAlign.center),
             const SizedBox(height: AppSpacing.sm),
-            ElevatedButton(onPressed: onPressed, child: const Text(action)),
+            ElevatedButton(onPressed: onPressed, child: Text(action)),
           ],
         ),
       ),
