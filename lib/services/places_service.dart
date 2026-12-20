@@ -2,7 +2,9 @@ import '../models/models.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:latlong2/latlong.dart';
 
-/// Wraps the Google Places Autocomplete API for destination search.
+import 'stop_catalog.dart';
+
+/// Finds bus stops by name and resolves them to coordinates.
 class PlacesService {
   final FirebaseFirestore _firestore;
 
@@ -63,22 +65,38 @@ class PlacesService {
     return stops;
   }
 
-  String _slugify(String value) => value
+  String _slugify(String value) => slugify(value);
+
+  /// Same document id the stop tool writes: lowercase, symbols become `-`.
+  static String slugify(String value) => value
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-|-$'), '');
 
-  /// TODO(api): call the Places Autocomplete API with the query, then
-  /// Place Details to resolve the chosen suggestion to a LatLng:
-  /// https://maps.googleapis.com/maps/api/place/autocomplete/json?input=...&key=...
+  /// Built-in fallback coordinates for a few stops, used only when the stop
+  /// has no document in Firestore.
+  static LatLng? builtInLocation(String name) =>
+      _stopLocations[name.replaceAll('_', ' ').trim().toLowerCase()];
+
+  /// Suggests real stop names from the buses and stops in Firestore.
+  ///
+  /// An empty query returns the busiest stops. Names that start with the
+  /// query come first, then names that contain it.
   Future<List<String>> autocomplete(String query) async {
-    await Future.delayed(const Duration(milliseconds: 250));
-    if (query.isEmpty) return [];
-    return [
-      '$query Circle, Dhaka',
-      '$query Bus Stand, Dhaka',
-      '$query Bazar, Dhaka',
-    ];
+    final names = await StopCatalog.shared.stopNames();
+    final text = query.trim().toLowerCase();
+    if (text.isEmpty) return names.take(8).map((s) => s.name).toList();
+    final starts = <String>[];
+    final contains = <String>[];
+    for (final stop in names) {
+      final lower = stop.name.toLowerCase();
+      if (lower.startsWith(text)) {
+        starts.add(stop.name);
+      } else if (lower.contains(text)) {
+        contains.add(stop.name);
+      }
+    }
+    return [...starts, ...contains].take(8).toList();
   }
 
   /// TODO(api): fetch nearby stops with a bounding-box Firestore query, or

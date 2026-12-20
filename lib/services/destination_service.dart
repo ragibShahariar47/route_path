@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../models/models.dart';
 import '../utils/geo_utils.dart';
 import 'company_service.dart';
+import 'stop_catalog.dart';
 
 class DestinationService extends ChangeNotifier {
   final CompanyService companyService;
@@ -13,14 +14,16 @@ class DestinationService extends ChangeNotifier {
   LatLng? destinationLocation;
   Set<String> servingRouteIds = {};
   Set<String> servingCompanyIds = {};
-  Future<List<BusRoute>>? _routesFuture;
 
-  DestinationService(this.companyService);
+  final StopCatalog _catalog;
+
+  DestinationService(this.companyService, {StopCatalog? catalog})
+    : _catalog = catalog ?? StopCatalog.shared;
 
   bool get hasDestination => destinationName != null;
 
   Future<void> setDestination(String name, LatLng? location) async {
-    final routes = await (_routesFuture ??= companyService.getAllRoutes());
+    final routes = (await _catalog.routes()).map((r) => r.toBusRoute());
     final normalizedName = name.trim().toLowerCase();
     final routeIds = <String>{};
     final companyIds = <String>{};
@@ -29,7 +32,7 @@ class DestinationService extends ChangeNotifier {
       final servesDestination = route.stops.any(
         (stop) =>
             stop.name.trim().toLowerCase() == normalizedName ||
-            (location != null && isWithinRadius(stop.location, location, 400)),
+            (location != null && isWithinRadius(stop.location, location, 150)),
       );
       if (servesDestination) {
         routeIds.add(route.id);

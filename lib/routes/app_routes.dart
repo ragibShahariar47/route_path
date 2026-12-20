@@ -143,6 +143,7 @@ class AppRoutes {
              name: routeDetails,
              builder: (_, _) => RouteFareDetailsScreen(
                directionsService: directionsService,
+               destinationService: destinationService,
                trackingService: trackingService,
              ),
            ),
