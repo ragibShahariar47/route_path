@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -10,6 +9,7 @@ import '../services/directions_service.dart';
 import '../services/fare_calculator.dart';
 import '../services/live_tracking_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/locate.dart';
 import '../widgets/map_markers.dart';
 
 class RouteFareDetailsScreen extends StatefulWidget {
@@ -46,34 +46,6 @@ class _RouteFareDetailsScreenState extends State<RouteFareDetailsScreen> {
     _load();
   }
 
-  Future<LatLng?> _locate() async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) return null;
-      var permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.denied ||
-          permission == LocationPermission.deniedForever) {
-        return null;
-      }
-      try {
-        final position = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 8),
-          ),
-        );
-        return LatLng(position.latitude, position.longitude);
-      } catch (_) {
-        final last = await Geolocator.getLastKnownPosition();
-        return last == null ? null : LatLng(last.latitude, last.longitude);
-      }
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _load() async {
     final destination = _destination;
     if (destination == null) {
@@ -85,7 +57,7 @@ class _RouteFareDetailsScreenState extends State<RouteFareDetailsScreen> {
       _error = null;
     });
     try {
-      _position ??= await _locate();
+      _position ??= await currentLatLng();
       _boardingStops = await widget.directionsService.boardingStops(
         destination,
       );

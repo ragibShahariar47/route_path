@@ -153,7 +153,11 @@ class AppRoutes {
              redirect: (_, _) =>
                  authService.currentUserRole == 'transport' ? '/home' : null,
              builder: (_, _) =>
-                 LiveTrackingScreen(trackingService: trackingService),
+                 LiveTrackingScreen(
+                  trackingService: trackingService,
+                  directionsService: directionsService,
+                  destinationService: destinationService,
+                ),
            ),
            GoRoute(
              path: '/live-tracking',
@@ -161,7 +165,11 @@ class AppRoutes {
              redirect: (_, _) =>
                  authService.currentUserRole == 'transport' ? '/home' : null,
              builder: (_, _) =>
-                 LiveTrackingScreen(trackingService: trackingService),
+                 LiveTrackingScreen(
+                  trackingService: trackingService,
+                  directionsService: directionsService,
+                  destinationService: destinationService,
+                ),
            ),
            GoRoute(
              path: '/messages',

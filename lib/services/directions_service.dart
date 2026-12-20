@@ -93,6 +93,14 @@ class DirectionsService {
     return sorted;
   }
 
+  /// Every bus route that stops at [destinationName].
+  Future<List<CatalogRoute>> routesServing(String destinationName) async {
+    return [
+      for (final route in await _catalog.routes())
+        if (_indexOf(route, destinationName) >= 0) route,
+    ];
+  }
+
   /// Options to reach [destinationName], best first.
   ///
   /// Give either [origin] (the rider's position, so the nearest stop on each

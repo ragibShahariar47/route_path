@@ -1,274 +1,340 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import 'package:latlong2/latlong.dart';
+
 import '../models/models.dart';
+import '../services/destination_service.dart';
+import '../services/directions_service.dart';
 import '../services/live_tracking_service.dart';
+import '../services/stop_catalog.dart';
 import '../theme/app_theme.dart';
-import '../widgets/map_markers.dart';
+import '../utils/locate.dart';
 import '../widgets/rider_app_bar.dart';
 import '../widgets/rider_bottom_nav.dart';
 
+/// Within this distance of the rider, a bus that is sharing its location is
+/// shown as "live" and nearby.
+const double _nearbyMeters = 300;
+
+/// What a rider can take: which companies and buses go to the destination,
+/// and which of them are sharing a live location close by.
 class LiveTrackingScreen extends StatefulWidget {
   final LiveTrackingService trackingService;
-  const LiveTrackingScreen({super.key, required this.trackingService});
+  final DirectionsService directionsService;
+  final DestinationService destinationService;
+  const LiveTrackingScreen({
+    super.key,
+    required this.trackingService,
+    required this.directionsService,
+    required this.destinationService,
+  });
 
   @override
   State<LiveTrackingScreen> createState() => _LiveTrackingScreenState();
 }
 
+class _CompanyEntry {
+  final String company;
+  final List<String> busNames = [];
+  final Set<String> routeIds = {};
+  final Set<String> companyIds = {};
+  TripOption? option; // Best option, when the rider's position is known.
+  _CompanyEntry(this.company);
+}
+
 class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
-  LiveBus? _bus;
-  StreamSubscription<LiveBus>? _busSubscription;
-  Timer? _loadingTimer;
-  String? _errorMessage;
   bool _loading = true;
+  String? _error;
+  LatLng? _position;
+  List<_CompanyEntry> _companies = [];
+
+  String? get _destination => widget.destinationService.destinationName;
 
   @override
   void initState() {
     super.initState();
-    _watchBus();
+    _load();
   }
 
-  void _watchBus() {
-    _busSubscription?.cancel();
-    _loadingTimer?.cancel();
+  Future<void> _load() async {
     setState(() {
-      _bus = null;
-      _errorMessage = null;
       _loading = true;
+      _error = null;
     });
-    _loadingTimer = Timer(const Duration(seconds: 8), () {
-      if (!mounted || _bus != null) return;
+    try {
+      _position = await currentLatLng();
+      final destination = _destination;
+      final entries = <String, _CompanyEntry>{};
+      void add(CatalogRoute route, [TripOption? option]) {
+        final name = route.companyName.isEmpty ? 'Bus' : route.companyName;
+        final entry = entries.putIfAbsent(name, () => _CompanyEntry(name));
+        if (!entry.busNames.contains(route.busName)) {
+          entry.busNames.add(route.busName);
+        }
+        entry.routeIds.add(route.id);
+        entry.companyIds.add(route.companyId);
+        if (option != null &&
+            (entry.option == null ||
+                option.walkMeters < entry.option!.walkMeters)) {
+          entry.option = option;
+        }
+      }
+
+      if (destination != null) {
+        // Companies that go from near the rider to the destination.
+        if (_position != null) {
+          final options = await widget.directionsService.plan(
+            destinationName: destination,
+            origin: _position,
+          );
+          for (final option in options) {
+            for (final route in option.routes) {
+              add(route, option);
+            }
+          }
+        }
+        // Without a position, list every company that reaches it.
+        if (entries.isEmpty) {
+          for (final route in await widget.directionsService.routesServing(
+            destination,
+          )) {
+            add(route);
+          }
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _companies = entries.values.toList()
+          ..sort((a, b) => a.company.compareTo(b.company));
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
-        _errorMessage = 'No live bus is sharing a location right now.';
+        _error = 'Could not load bus routes: $error';
       });
-    });
-    _busSubscription = widget.trackingService
-        .watchBus('operator-demo-bus')
-        .listen(
-          (bus) {
-            _loadingTimer?.cancel();
-            if (mounted) {
-              setState(() {
-                _bus = bus;
-                _loading = false;
-                _errorMessage = null;
-              });
-            }
-          },
-          onError: (Object error) {
-            _loadingTimer?.cancel();
-            if (mounted) {
-              setState(() {
-                _loading = false;
-                _errorMessage = 'Live tracking is unavailable right now.';
-              });
-            }
-          },
-        );
-  }
-
-  @override
-  void dispose() {
-    _busSubscription?.cancel();
-    _loadingTimer?.cancel();
-    super.dispose();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final bus = _bus;
+    final destination = _destination;
     return Scaffold(
       appBar: const RiderAppBar(),
       bottomNavigationBar: const RiderBottomNav(currentIndex: 1),
-      body: bus == null
-          ? Center(
-              child: _loading
-                  ? const CircularProgressIndicator()
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_errorMessage ?? 'No live bus found.'),
-                        const SizedBox(height: AppSpacing.sm),
-                        OutlinedButton.icon(
-                          onPressed: _watchBus,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Try again'),
-                        ),
-                      ],
-                    ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? _Notice(
+              text: _error!,
+              action: 'Try again',
+              icon: Icons.refresh,
+              onPressed: _load,
             )
-          : Stack(
-              children: [
-                Column(
-                  children: [
-                    Expanded(
-                      child: FutureBuilder(
-                        future: widget.trackingService.getRouteStops(
-                          bus.routeId,
-                        ),
-                        builder: (context, snapshot) {
-                          final routePoints =
-                              snapshot.data
-                                  ?.map((stop) => stop.location)
-                                  .toList() ??
-                              const [];
-                          return FlutterMap(
-                            options: MapOptions(
-                              initialCenter: bus.position,
-                              initialZoom: 14,
-                            ),
-                            children: [
-                              TileLayer(
-                                urlTemplate:
-                                    'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                                userAgentPackageName: 'com.routepath.app',
-                              ),
-                              MarkerLayer(
-                                markers: [
-                                  for (final point in routePoints)
-                                    Marker(
-                                      point: point,
-                                      width: 12,
-                                      height: 12,
-                                      child: const StopDot(),
-                                    ),
-                                ],
-                              ),
-                              MarkerLayer(
-                                markers: [
-                                  Marker(
-                                    point: bus.position,
-                                    width: 52,
-                                    height: 52,
-                                    child: const Icon(
-                                      Icons.directions_bus,
-                                      color: AppColors.tertiary,
-                                      size: 36,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ],
+          : destination == null
+          ? _Notice(
+              text: 'Choose a destination to see which bus companies go there.',
+              action: 'Search destination',
+              icon: Icons.search,
+              onPressed: () => context.goNamed('search'),
+            )
+          : _companies.isEmpty
+          ? _Notice(
+              text: 'No bus company in our list goes to $destination.',
+              action: 'Change destination',
+              icon: Icons.search,
+              onPressed: () => context.goNamed('search'),
+            )
+          : _buildList(destination),
+    );
+  }
+
+  Widget _buildList(String destination) {
+    return StreamBuilder<Map<String, LiveBus>>(
+      stream: widget.trackingService.watchNearbyBuses(),
+      builder: (context, snapshot) {
+        final live = snapshot.data?.values.toList() ?? const <LiveBus>[];
+        return RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            children: [
+              Text(
+                _position == null
+                    ? 'Buses to $destination'
+                    : 'Buses from near you to $destination',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              if (_position == null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(
+                    'Turn on location to see which bus is closest to you.',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
                 ),
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Container(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    decoration: const BoxDecoration(
-                      color: AppColors.surfaceContainerLowest,
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(AppRadius.bottomSheet),
-                      ),
-                    ),
+              const SizedBox(height: AppSpacing.sm),
+              for (final entry in _companies)
+                _CompanyCard(
+                  entry: entry,
+                  nearby: _nearbyFor(entry, live),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Live buses of this company's routes that are within 300 m of the rider.
+  List<({LiveBus bus, double meters})> _nearbyFor(
+    _CompanyEntry entry,
+    List<LiveBus> live,
+  ) {
+    final position = _position;
+    if (position == null) return const [];
+    final result = <({LiveBus bus, double meters})>[];
+    for (final bus in live) {
+      final matches = entry.routeIds.contains(bus.routeId) ||
+          (bus.routeId.isEmpty && entry.companyIds.contains(bus.companyId));
+      if (!matches) continue;
+      final meters = Geolocator.distanceBetween(
+        position.latitude,
+        position.longitude,
+        bus.position.latitude,
+        bus.position.longitude,
+      );
+      if (meters <= _nearbyMeters) result.add((bus: bus, meters: meters));
+    }
+    result.sort((a, b) => a.meters.compareTo(b.meters));
+    return result;
+  }
+}
+
+class _CompanyCard extends StatelessWidget {
+  final _CompanyEntry entry;
+  final List<({LiveBus bus, double meters})> nearby;
+  const _CompanyCard({required this.entry, required this.nearby});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final option = entry.option;
+    final isLive = nearby.isNotEmpty;
+    return Card(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.directions_bus, color: AppColors.primary),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    entry.company,
+                    style: theme.textTheme.labelLarge?.copyWith(fontSize: 16),
+                  ),
+                ),
+                Chip(
+                  avatar: Icon(
+                    isLive ? Icons.circle : Icons.circle_outlined,
+                    size: 12,
+                    color: isLive ? AppColors.secondary : AppColors.outline,
+                  ),
+                  label: Text(isLive ? 'Live nearby' : 'Not sharing nearby'),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(entry.busNames.join(', '), style: theme.textTheme.bodyMedium),
+            if (option != null) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Board at ${option.boardStop.name} '
+                '(${option.walkMeters.round()} m away) · '
+                'about ৳${option.fareTaka}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ],
+            for (final item in nearby.take(2)) ...[
+              const Divider(height: AppSpacing.lg),
+              Row(
+                children: [
+                  const CircleAvatar(
+                    radius: 18,
+                    backgroundColor: AppColors.surfaceContainer,
+                    child: Icon(Icons.person, size: 20),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            const CircleAvatar(
-                              radius: 22,
-                              backgroundColor: AppColors.surfaceContainer,
-                              child: Icon(Icons.person),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    bus.driverName,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(fontSize: 16),
-                                  ),
-                                  Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.star,
-                                        size: 14,
-                                        color: AppColors.tertiaryContainer,
-                                      ),
-                                      const SizedBox(width: 2),
-                                      Text(
-                                        '${bus.rating}',
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodyMedium,
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Chip(
-                              label: Text(bus.plateNumber),
-                              backgroundColor: AppColors.primary.withValues(
-                                alpha: 0.1,
-                              ),
-                            ),
-                          ],
+                        Text(
+                          item.bus.driverName,
+                          style: theme.textTheme.labelLarge,
                         ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Next stop',
-                                  style: Theme.of(context).textTheme.bodyMedium,
-                                ),
-                                Text(
-                                  bus.nextStopName,
-                                  style: Theme.of(context).textTheme.labelLarge
-                                      ?.copyWith(fontSize: 15),
-                                ),
-                              ],
-                            ),
-                            Text(
-                              '${bus.stopsRemaining} stops remaining',
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: AppColors.primary),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () => context.goNamed('chat-thread'),
-                                icon: const Icon(Icons.chat_bubble_outline),
-                                label: const Text('Chat'),
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: OutlinedButton.icon(
-                                onPressed: () {},
-                                icon: const Icon(Icons.ios_share),
-                                label: const Text('Share trip'),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          '${item.meters.round()} m away · '
+                          'next stop ${item.bus.nextStopName}',
+                          style: theme.textTheme.bodyMedium,
                         ),
                       ],
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
+            ],
+            if (isLive) ...[
+              const SizedBox(height: AppSpacing.sm),
+              OutlinedButton.icon(
+                onPressed: () => context.goNamed('home'),
+                icon: const Icon(Icons.map_outlined),
+                label: const Text('See on map'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  final String text;
+  final String action;
+  final IconData icon;
+  final VoidCallback onPressed;
+  const _Notice({
+    required this.text,
+    required this.action,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(text, textAlign: TextAlign.center),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              onPressed: onPressed,
+              icon: Icon(icon),
+              label: Text(action),
             ),
+          ],
+        ),
+      ),
     );
   }
 }
