@@ -258,7 +258,12 @@ class _CompanyCard extends StatelessWidget {
               const SizedBox(height: AppSpacing.xs),
               Text(
                 'Board at ${option.boardStop.name} '
-                '(${option.walkMeters.round()} m away) · '
+                '(${option.walkMeters.round()} m from you)',
+                style: theme.textTheme.bodyMedium,
+              ),
+              Text(
+                'Get off at ${option.destinationStop.name} · '
+                '${option.journey.length - 1} stops · '
                 'about ৳${option.fareTaka}',
                 style: theme.textTheme.bodyMedium,
               ),
