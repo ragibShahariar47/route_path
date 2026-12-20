@@ -95,7 +95,7 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
           }
         }
         // Without a position, list every company that reaches it.
-        if (entries.isEmpty) {
+        if (_position == null) {
           for (final route in await widget.directionsService.routesServing(
             destination,
           )) {
@@ -142,7 +142,9 @@ class _LiveTrackingScreenState extends State<LiveTrackingScreen> {
             )
           : _companies.isEmpty
           ? _Notice(
-              text: 'No bus company in our list goes to $destination.',
+              text: _position == null
+                  ? 'No bus company in our list goes to $destination.'
+                  : 'No bus in our list stops within 500 m of you and goes to $destination.',
               action: 'Change destination',
               icon: Icons.search,
               onPressed: () => context.goNamed('search'),

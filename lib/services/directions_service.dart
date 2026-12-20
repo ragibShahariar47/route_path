@@ -63,6 +63,9 @@ class TripOption {
   int get walkMinutes => (walkMeters / 80).ceil();
 }
 
+/// A bus only counts as "near you" if one of its stops is this close.
+const double maxWalkToStopMeters = 500;
+
 /// Finds which buses take a rider to a destination and what the trip costs.
 class DirectionsService {
   final StopCatalog _catalog;
@@ -104,12 +107,13 @@ class DirectionsService {
   /// Options to reach [destinationName], best first.
   ///
   /// Give either [origin] (the rider's position, so the nearest stop on each
-  /// route is used) or [originStopName]. Buses that follow exactly the same
+  /// route is used, if within [maxWalkMeters]) or [originStopName]. Buses that follow exactly the same
   /// stops are merged into one option.
   Future<List<TripOption>> plan({
     required String destinationName,
     LatLng? origin,
     String? originStopName,
+    double maxWalkMeters = maxWalkToStopMeters,
   }) async {
     const distance = Distance();
     final options = <String, TripOption>{};
@@ -138,6 +142,8 @@ class DirectionsService {
           }
         }
         walk = nearest;
+        // This route never comes close enough to the rider.
+        if (walk > maxWalkMeters) continue;
       } else {
         return const [];
       }

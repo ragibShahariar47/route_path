@@ -156,7 +156,7 @@ class _RouteFareDetailsScreenState extends State<RouteFareDetailsScreen> {
           Padding(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Text(
-              'No bus in our list goes from here to $destination.',
+              'No bus in our list stops within 500 m of here and goes to $destination.',
               style: Theme.of(context).textTheme.bodyLarge,
             ),
           )
